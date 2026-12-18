@@ -57,8 +57,8 @@ async def upload_one_file(session, headers, file_storage):
     if not filename:
         raise YandexDiskError('У файла отсутствует имя.')
 
-    # Путь в папке приложения. Пробела перед app: нет.
-    disk_path = f'app: /{filename}'
+    # Не вставляйте пробел после app: — это часть формата пути.
+    disk_path = 'app:/' + filename
 
     # 1. Получаем временный адрес загрузки.
     async with session.get(
@@ -87,7 +87,9 @@ async def upload_one_file(session, headers, file_storage):
     async with session.put(
         upload_href,
         data=file_storage.read(),
-        headers={'Content-Type': 'application/octet-stream'},
+        headers={
+            'Content-Type': 'application/octet-stream',
+        },
     ) as response:
         if response.status not in (200, 201, 202):
             await _raise_api_error(
@@ -99,7 +101,9 @@ async def upload_one_file(session, headers, file_storage):
     async with session.get(
         f'{YANDEX_API_URL}/download',
         headers=headers,
-        params={'path': disk_path},
+        params={
+            'path': disk_path,
+        },
     ) as response:
         if response.status != 200:
             await _raise_api_error(
@@ -138,6 +142,7 @@ async def upload_files_async(token, files):
             for file_storage in files
             if file_storage and file_storage.filename
         ]
+
         return await asyncio.gather(*tasks)
 
 
@@ -148,13 +153,13 @@ async def download_public_file(public_url):
 
     async with aiohttp.ClientSession(timeout=timeout) as session:
         if hostname == 'downloader.disk.yandex.ru':
-            # Это уже временная прямая ссылка на файл — скачиваем её.
             download_href = public_url
         else:
-            # Для обычной публичной ссылки запрашиваем адрес скачивания.
             async with session.get(
                 YANDEX_PUBLIC_DOWNLOAD_URL,
-                params={'public_key': public_url},
+                params={
+                    'public_key': public_url,
+                },
             ) as response:
                 if response.status != 200:
                     await _raise_api_error(
