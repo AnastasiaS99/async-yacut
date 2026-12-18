@@ -1,3 +1,5 @@
+import asyncio
+import uuid
 from urllib.parse import parse_qs, urlparse
 
 import aiohttp
@@ -10,6 +12,8 @@ YANDEX_API_URL = (
 YANDEX_PUBLIC_DOWNLOAD_URL = (
     'https://cloud-api.yandex.net/v1/disk/public/resources/download'
 )
+
+UPLOAD_FOLDER = 'app:/yacut'
 
 
 class YandexDiskError(Exception):
@@ -49,22 +53,36 @@ async def _raise_api_error(response, action):
     )
 
 
+async def ensure_folder_exists(session, headers):
+    """Создаёт папку приложения на Диске, если её ещё нет."""
+    async with session.put(
+        YANDEX_API_URL,
+        headers=headers,
+        params={'path': UPLOAD_FOLDER},
+    ) as response:
+        if response.status not in (201, 409):
+            await _raise_api_error(
+                response,
+                'Не удалось создать папку на Яндекс.Диске',
+            )
+
+
 async def upload_one_file(session, headers, file_storage):
-    """Загружает файл и получает ссылку для его скачивания."""
+    """Загружает файл и возвращает его постоянную публичную ссылку."""
     filename = file_storage.filename
 
     if not filename:
         raise YandexDiskError('У файла отсутствует имя.')
 
-    disk_path = f'app: /yacut/{filename}'
+    disk_path = f'{UPLOAD_FOLDER}/{uuid.uuid4().hex}_{filename}'
 
-    # Получаем временный адрес для загрузки файла.
+    # Получаем временный адрес для загрузки.
     async with session.get(
         f'{YANDEX_API_URL}/upload',
         headers=headers,
         params={
             'path': disk_path,
-            'overwrite': 'true',
+            'overwrite': 'false',
         },
     ) as response:
         if response.status != 200:
@@ -81,7 +99,7 @@ async def upload_one_file(session, headers, file_storage):
             'Яндекс.Диск не вернул адрес загрузки.'
         )
 
-    # Загружаем содержимое файла по полученному адресу.
+    # Загружаем содержимое файла.
     async with session.put(
         upload_href,
         data=file_storage.read(),
@@ -93,37 +111,46 @@ async def upload_one_file(session, headers, file_storage):
                 f'Не удалось загрузить файл {filename}',
             )
 
-    # Получаем временную ссылку для скачивания файла.
+    # Публикуем файл, чтобы получить постоянную публичную ссылку.
+    async with session.put(
+        f'{YANDEX_API_URL}/publish',
+        headers=headers,
+        params={'path': disk_path},
+    ) as response:
+        if response.status not in (200, 201, 202, 204):
+            await _raise_api_error(
+                response,
+                f'Не удалось опубликовать файл {filename}',
+            )
+
+    # Получаем данные опубликованного файла.
     async with session.get(
-        f'{YANDEX_API_URL}/download',
+        YANDEX_API_URL,
         headers=headers,
         params={'path': disk_path},
     ) as response:
         if response.status != 200:
             await _raise_api_error(
                 response,
-                (
-                    'Не удалось получить ссылку для скачивания '
-                    f'файла {filename}'
-                ),
+                f'Не удалось получить сведения о файле {filename}',
             )
 
-        download_data = await response.json()
+        resource_data = await response.json()
 
-    download_href = download_data.get('href')
-    if not download_href:
+    public_url = resource_data.get('public_url')
+    if not public_url:
         raise YandexDiskError(
-            f'Яндекс.Диск не вернул ссылку для скачивания {filename}.'
+            f'Яндекс.Диск не вернул публичную ссылку для {filename}.'
         )
 
     return {
         'filename': filename,
-        'public_url': download_href,
+        'public_url': public_url,
     }
 
 
 async def upload_files_async(token, files):
-    """Загружает список файлов на Яндекс.Диск."""
+    """Загружает список файлов в папку приложения на Яндекс.Диске."""
     clean_token = _clean_token(token)
     headers = {
         'Authorization': f'OAuth {clean_token}',
@@ -131,22 +158,19 @@ async def upload_files_async(token, files):
     timeout = aiohttp.ClientTimeout(total=300)
 
     async with aiohttp.ClientSession(timeout=timeout) as session:
-        results = []
+        await ensure_folder_exists(session, headers)
 
-        for file_storage in files:
-            if file_storage and file_storage.filename:
-                result = await upload_one_file(
-                    session,
-                    headers,
-                    file_storage,
-                )
-                results.append(result)
+        tasks = [
+            upload_one_file(session, headers, file_storage)
+            for file_storage in files
+            if file_storage and file_storage.filename
+        ]
 
-        return results
+        return await asyncio.gather(*tasks)
 
 
 async def download_public_file(public_url):
-    """Скачивает файл и возвращает содержимое, имя и MIME-тип."""
+    """Скачивает публичный файл и возвращает содержимое, имя и MIME-тип."""
     timeout = aiohttp.ClientTimeout(total=300)
 
     async with aiohttp.ClientSession(timeout=timeout) as session:
