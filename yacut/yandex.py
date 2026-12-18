@@ -58,7 +58,7 @@ async def upload_one_file(session, headers, file_storage):
         raise YandexDiskError('У файла отсутствует имя.')
 
     # Путь в папке приложения. Пробела перед app: нет.
-    disk_path = f'app:/{filename}'
+    disk_path = f'app: /{filename}'
 
     # 1. Получаем временный адрес загрузки.
     async with session.get(
@@ -151,7 +151,7 @@ async def download_public_file(public_url):
             # Это уже временная прямая ссылка на файл — скачиваем её.
             download_href = public_url
         else:
-            # Для обычной публичной ссылки сначала запрашиваем адрес скачивания.
+            # Для обычной публичной ссылки запрашиваем адрес скачивания.
             async with session.get(
                 YANDEX_PUBLIC_DOWNLOAD_URL,
                 params={'public_key': public_url},
