@@ -25,7 +25,7 @@ main_bp = Blueprint('main', __name__)
 
 
 def _is_yandex_public_url(url):
-    """Проверяет, ведёт ли ссылка на один из доменов Яндекс.Диска."""
+    """Проверяет, является ли адрес публичной ссылкой Яндекс.Диска."""
     hostname = (urlparse(url).hostname or '').lower()
 
     return hostname in {
@@ -78,14 +78,13 @@ def index_view():
 
 @main_bp.route('/files', methods=['GET', 'POST'])
 def files_view():
-    """Страница загрузки файлов и отображения коротких ссылок."""
+    """Загружает файлы и показывает созданные короткие ссылки."""
     form = FilesForm()
     uploaded_files = []
 
     if form.validate_on_submit():
         files = form.files.data or []
 
-        # Приводим данные поля к списку и убираем пустые файлы.
         if not isinstance(files, list):
             files = [files]
 
@@ -123,17 +122,17 @@ def files_view():
                 )
                 continue
 
-            public_url = result.get('public_url')
-            if not public_url:
+            file_url = result.get('public_url')
+            if not file_url:
                 current_app.logger.error(
-                    'В результате загрузки отсутствует публичная ссылка: %r',
+                    'В результате загрузки отсутствует ссылка: %r',
                     result,
                 )
                 continue
 
             short_id = URLMap.get_unique_short_id()
             URLMap.create(
-                original=public_url,
+                original=file_url,
                 short=short_id,
             )
 
@@ -163,7 +162,7 @@ def files_view():
 
 @main_bp.route('/<short_id>')
 def redirect_view(short_id):
-    """Перенаправляет по короткой ссылке или отдаёт файл с Яндекс.Диска."""
+    """Перенаправляет по короткой ссылке или отдаёт файл."""
     url_map = URLMap.get(short_id)
 
     if url_map is None:

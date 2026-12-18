@@ -27,7 +27,7 @@ def create_short_link():
 
     if not original:
         return jsonify({
-            'message': "Отсутствует обязательное поле 'url'",
+            'message': '"url" является обязательным полем!',
         }), 400
 
     if custom_id is not None and not isinstance(custom_id, str):
@@ -37,19 +37,17 @@ def create_short_link():
 
     # Пустой или отсутствующий custom_id означает автогенерацию.
     if custom_id:
-        # Допустимы латинские буквы и цифры, длина — от 1 до 16 символов.
+        # Допустимы латинские буквы и цифры, длина — до 16 символов.
         if not re.fullmatch(r'[a-zA-Z0-9]{1,16}', custom_id):
             return jsonify({
                 'message': 'Указано недопустимое имя для короткой ссылки',
             }), 400
 
-        # Идентификатор files зарезервирован.
         if custom_id == 'files':
             return jsonify({
                 'message': 'Указано недопустимое имя для короткой ссылки',
             }), 400
 
-        # Нельзя использовать уже существующий идентификатор.
         if URLMap.short_exist(custom_id):
             return jsonify({
                 'message': (

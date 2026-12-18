@@ -2,11 +2,12 @@ from flask_wtf import FlaskForm
 from flask_wtf.file import MultipleFileField
 from wtforms import StringField, SubmitField
 from wtforms.validators import (
-    DataRequired,
     Length,
     Optional,
+    Regexp,
     URL,
     ValidationError,
+    DataRequired,
 )
 
 
@@ -33,6 +34,13 @@ class URLForm(FlaskForm):
                     'от 1 до 16 символов'
                 ),
             ),
+            Regexp(
+                r'^[a-zA-Z0-9]+$',
+                message=(
+                    'Допустимы только латинские буквы '
+                    'и цифры'
+                ),
+            ),
         ],
     )
 
@@ -43,12 +51,14 @@ class FilesForm(FlaskForm):
     """Форма для загрузки одного или нескольких файлов."""
 
     files = MultipleFileField('Файлы')
-
     submit = SubmitField('Загрузить')
 
     def validate_files(self, field):
         """Проверяет, что выбран хотя бы один файл с именем."""
         files = field.data or []
 
-        if not any(file and file.filename for file in files):
+        if not isinstance(files, list):
+            files = [files]
+
+        if not any(file_storage and file_storage.filename for file_storage in files):
             raise ValidationError('Загрузите хотя бы один файл')
