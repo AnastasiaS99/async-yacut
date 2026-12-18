@@ -2,12 +2,12 @@ from flask_wtf import FlaskForm
 from flask_wtf.file import MultipleFileField
 from wtforms import StringField, SubmitField
 from wtforms.validators import (
+    DataRequired,
     Length,
     Optional,
     Regexp,
     URL,
     ValidationError,
-    DataRequired,
 )
 
 
@@ -60,5 +60,10 @@ class FilesForm(FlaskForm):
         if not isinstance(files, list):
             files = [files]
 
-        if not any(file_storage and file_storage.filename for file_storage in files):
+        has_valid_file = any(
+            file_storage and file_storage.filename
+            for file_storage in files
+        )
+
+        if not has_valid_file:
             raise ValidationError('Загрузите хотя бы один файл')

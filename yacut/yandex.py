@@ -56,7 +56,7 @@ async def upload_one_file(session, headers, file_storage):
     if not filename:
         raise YandexDiskError('У файла отсутствует имя.')
 
-    disk_path = f'app:/yacut/{filename}'
+    disk_path = f'app: /yacut/{filename}'
 
     # Получаем временный адрес для загрузки файла.
     async with session.get(
@@ -102,7 +102,10 @@ async def upload_one_file(session, headers, file_storage):
         if response.status != 200:
             await _raise_api_error(
                 response,
-                f'Не удалось получить ссылку для скачивания файла {filename}',
+                (
+                    'Не удалось получить ссылку для скачивания '
+                    f'файла {filename}'
+                ),
             )
 
         download_data = await response.json()
@@ -143,7 +146,7 @@ async def upload_files_async(token, files):
 
 
 async def download_public_file(public_url):
-    """Скачивает публичный файл и возвращает содержимое, имя и MIME-тип."""
+    """Скачивает файл и возвращает содержимое, имя и MIME-тип."""
     timeout = aiohttp.ClientTimeout(total=300)
 
     async with aiohttp.ClientSession(timeout=timeout) as session:
