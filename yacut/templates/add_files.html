@@ -1,0 +1,70 @@
+{% extends 'base.html' %}
+
+{% block title %}Загрузка файлов — YaCut{% endblock %}
+
+{% block content %}
+<section class="container my-5 px-4 text-center">
+    <h1 class="text-center">
+        <span style="color: red;">Ya</span>Cut
+    </h1>
+
+    <p class="text-center my-4">
+        Загрузите файлы и получите на них короткие ссылки
+    </p>
+
+    <div class="row justify-content-center">
+        <div class="col-12 col-md-8 col-lg-6">
+            <form
+                method="post"
+                action="{{ url_for('main.files_view') }}"
+                enctype="multipart/form-data"
+                class="text-start"
+            >
+                {{ form.hidden_tag() }}
+
+                {{ form.files(
+                    class_="form-control form-control-lg mb-3",
+                    multiple=True
+                ) }}
+
+                {% for error in form.files.errors %}
+                    <p class="text-danger">{{ error }}</p>
+                {% endfor %}
+
+                <button type="submit" class="btn btn-primary">
+                    Загрузить
+                </button>
+            </form>
+        </div>
+    </div>
+
+    {% if uploaded_files %}
+        <div class="row justify-content-center mt-5">
+            <div class="col-12 col-md-8">
+                <h2 class="h4 mb-3">Файлы загружены</h2>
+
+                <table class="table table-bordered">
+                    <thead>
+                        <tr>
+                            <th>Имя файла</th>
+                            <th>Короткая ссылка</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for file in uploaded_files %}
+                            <tr>
+                                <td>{{ file.filename }}</td>
+                                <td>
+                                    <a href="{{ file.short_link }}">
+                                        {{ file.short_link }}
+                                    </a>
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    {% endif %}
+</section>
+{% endblock %}

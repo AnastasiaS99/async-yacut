@@ -1,0 +1,15 @@
+{% extends 'base.html' %}
+
+{% block title %}
+    Ошибка сервера
+{% endblock %}
+
+{% block content %}
+<section class="card">
+    <h1>500</h1>
+    <p>На сервере произошла внутренняя ошибка.</p>
+    <a class="button" href="{{ url_for('main.index_view') }}">
+        Вернуться на главную
+    </a>
+</section>
+{% endblock %}

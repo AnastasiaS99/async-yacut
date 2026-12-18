@@ -1,0 +1,64 @@
+{% extends 'base.html' %}
+
+{% block title %}YaCut — укоротитель ссылок{% endblock %}
+
+{% block content %}
+<section class="container my-5 px-4">
+    <h1 class="text-center">
+        <span style="color: red;">Ya</span>Cut
+    </h1>
+
+    <p class="text-center my-4">
+        Создайте короткую ссылку автоматически или предложите свой вариант
+    </p>
+
+    <div class="row my-3">
+        <div class="col-sm"></div>
+
+        <div class="col-sm">
+            <form method="post" action="{{ url_for('main.index_view') }}">
+                {{ form.hidden_tag() }}
+
+                <div class="mb-3">
+                    {{ form.original_link(
+                        class_='form-control form-control-lg py-2 mb-3',
+                        placeholder='Длинная ссылка'
+                    ) }}
+
+                    {% for error in form.original_link.errors %}
+                        <p class="text-danger">{{ error }}</p>
+                    {% endfor %}
+                </div>
+
+                <div class="mb-3">
+                    {{ form.custom_id(
+                        class_='form-control form-control-lg py-2 mb-3',
+                        placeholder='Ваш вариант короткой ссылки'
+                    ) }}
+
+                    {% for error in form.custom_id.errors %}
+                        <p class="text-danger">{{ error }}</p>
+                    {% endfor %}
+                </div>
+
+                {{ form.submit(class_='btn btn-primary', value='Создать') }}
+            </form>
+        </div>
+
+        <div class="col-sm"></div>
+    </div>
+
+    {% if short_link %}
+        <div class="row">
+            <div class="col-sm"></div>
+
+            <div class="col-sm text-center">
+                <h5>Ваша короткая ссылка</h5>
+                <a href="{{ short_link }}">{{ short_link }}</a>
+            </div>
+
+            <div class="col-sm"></div>
+        </div>
+    {% endif %}
+</section>
+{% endblock %}
