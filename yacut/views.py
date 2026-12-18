@@ -25,13 +25,14 @@ main_bp = Blueprint('main', __name__)
 
 
 def _is_yandex_public_url(url):
-    """Проверяет, является ли адрес публичной ссылкой Яндекс.Диска."""
+    """Проверяет, относится ли ссылка к Яндекс.Диску."""
     hostname = (urlparse(url).hostname or '').lower()
 
     return hostname in {
         'yadi.sk',
         'disk.yandex.ru',
         'disk.yandex.com',
+        'downloader.disk.yandex.ru',
     }
 
 
