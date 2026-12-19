@@ -2,14 +2,42 @@ import asyncio
 from urllib.parse import parse_qs, urlparse
 
 import aiohttp
+from http import HTTPStatus
 
-
-YANDEX_API_URL = (
-    'https://cloud-api.yandex.net/v1/disk/resources'
-)
-
-YANDEX_PUBLIC_DOWNLOAD_URL = (
-    'https://cloud-api.yandex.net/v1/disk/public/resources/download'
+from .constants import (
+    MESSAGE_DISK_OAUTH_REJECTED,
+    MESSAGE_DISK_TOKEN_MISSING,
+    MESSAGE_DOWNLOAD_FILE_FAILED,
+    MESSAGE_DOWNLOAD_HREF_FOR_FILE_MISSING,
+    MESSAGE_DOWNLOAD_HREF_MISSING,
+    MESSAGE_FILE_NAME_MISSING,
+    MESSAGE_GET_DOWNLOAD_URL_FAILED,
+    MESSAGE_GET_FILE_DOWNLOAD_URL_FAILED,
+    MESSAGE_GET_UPLOAD_URL_FAILED,
+    MESSAGE_UPLOAD_FILE_FAILED,
+    MESSAGE_UPLOAD_HREF_MISSING,
+    MESSAGE_YANDEX_API_ERROR,
+    YANDEX_API_URL,
+    YANDEX_APP_PATH_PREFIX,
+    YANDEX_AUTH_HEADER,
+    YANDEX_AUTH_PREFIX,
+    YANDEX_AUTH_SCHEME,
+    YANDEX_CONTENT_TYPE_HEADER,
+    YANDEX_DEFAULT_DOWNLOAD_FILENAME,
+    YANDEX_DIRECT_DOWNLOAD_HOST,
+    YANDEX_DOWNLOAD_ENDPOINT,
+    YANDEX_DOWNLOAD_SUCCESS_STATUSES,
+    YANDEX_FILENAME_QUERY_PARAM,
+    YANDEX_OCTET_STREAM,
+    YANDEX_OVERWRITE_PARAM,
+    YANDEX_OVERWRITE_VALUE,
+    YANDEX_PATH_PARAM,
+    YANDEX_PUBLIC_DOWNLOAD_URL,
+    YANDEX_PUBLIC_KEY_PARAM,
+    YANDEX_REQUEST_TIMEOUT_SECONDS,
+    YANDEX_RESPONSE_CONTENT_TYPE,
+    YANDEX_UPLOAD_ENDPOINT,
+    YANDEX_UPLOAD_SUCCESS_STATUSES,
 )
 
 
@@ -21,13 +49,11 @@ def _clean_token(token):
     """Очищает OAuth-токен от пробелов, кавычек и префикса."""
     token = (token or '').strip().strip('"').strip("'")
 
-    if token.lower().startswith('oauth '):
-        token = token[6:].strip()
+    if token.lower().startswith(YANDEX_AUTH_PREFIX):
+        token = token[len(YANDEX_AUTH_PREFIX):].strip()
 
     if not token:
-        raise YandexDiskError(
-            'Не задан DISK_TOKEN. Проверьте переменную окружения.'
-        )
+        raise YandexDiskError(MESSAGE_DISK_TOKEN_MISSING)
 
     return token
 
@@ -39,14 +65,17 @@ async def _raise_api_error(response, action):
     except (aiohttp.ContentTypeError, ValueError):
         details = await response.text()
 
-    if response.status == 401:
+    if response.status == HTTPStatus.UNAUTHORIZED:
         raise YandexDiskError(
-            f'{action}: Яндекс.Диск не принял OAuth-токен (HTTP 401). '
-            'Проверьте DISK_TOKEN.'
+            MESSAGE_DISK_OAUTH_REJECTED.format(action=action)
         )
 
     raise YandexDiskError(
-        f'{action}: HTTP {response.status}: {details}'
+        MESSAGE_YANDEX_API_ERROR.format(
+            action=action,
+            status=response.status,
+            details=details,
+        )
     )
 
 
@@ -55,62 +84,55 @@ async def upload_one_file(session, headers, file_storage):
     filename = file_storage.filename
 
     if not filename:
-        raise YandexDiskError('У файла отсутствует имя.')
+        raise YandexDiskError(MESSAGE_FILE_NAME_MISSING)
 
-    # Не вставляйте пробел после app: — это часть формата пути.
-    disk_path = 'app:/' + filename
+    disk_path = f'{YANDEX_APP_PATH_PREFIX}{filename}'
 
-    # 1. Получаем временный адрес загрузки.
     async with session.get(
-        f'{YANDEX_API_URL}/upload',
+        f'{YANDEX_API_URL}{YANDEX_UPLOAD_ENDPOINT}',
         headers=headers,
         params={
-            'path': disk_path,
-            'overwrite': 'true',
+            YANDEX_PATH_PARAM: disk_path,
+            YANDEX_OVERWRITE_PARAM: YANDEX_OVERWRITE_VALUE,
         },
     ) as response:
-        if response.status != 200:
+        if response.status != HTTPStatus.OK:
             await _raise_api_error(
                 response,
-                f'Не удалось получить адрес загрузки для {filename}',
+                MESSAGE_GET_UPLOAD_URL_FAILED.format(filename=filename),
             )
 
         upload_data = await response.json()
 
     upload_href = upload_data.get('href')
     if not upload_href:
-        raise YandexDiskError(
-            'Яндекс.Диск не вернул адрес загрузки.'
-        )
+        raise YandexDiskError(MESSAGE_UPLOAD_HREF_MISSING)
 
-    # 2. Загружаем файл по временному адресу.
     async with session.put(
         upload_href,
         data=file_storage.read(),
         headers={
-            'Content-Type': 'application/octet-stream',
+            YANDEX_CONTENT_TYPE_HEADER: YANDEX_OCTET_STREAM,
         },
     ) as response:
-        if response.status not in (200, 201, 202):
+        if response.status not in YANDEX_UPLOAD_SUCCESS_STATUSES:
             await _raise_api_error(
                 response,
-                f'Не удалось загрузить файл {filename}',
+                MESSAGE_UPLOAD_FILE_FAILED.format(filename=filename),
             )
 
-    # 3. Получаем временную ссылку для скачивания.
     async with session.get(
-        f'{YANDEX_API_URL}/download',
+        f'{YANDEX_API_URL}{YANDEX_DOWNLOAD_ENDPOINT}',
         headers=headers,
         params={
-            'path': disk_path,
+            YANDEX_PATH_PARAM: disk_path,
         },
     ) as response:
-        if response.status != 200:
+        if response.status != HTTPStatus.OK:
             await _raise_api_error(
                 response,
-                (
-                    'Не удалось получить ссылку для скачивания '
-                    f'файла {filename}'
+                MESSAGE_GET_FILE_DOWNLOAD_URL_FAILED.format(
+                    filename=filename
                 ),
             )
 
@@ -119,7 +141,9 @@ async def upload_one_file(session, headers, file_storage):
     download_href = download_data.get('href')
     if not download_href:
         raise YandexDiskError(
-            f'Яндекс.Диск не вернул ссылку для скачивания {filename}.'
+            MESSAGE_DOWNLOAD_HREF_FOR_FILE_MISSING.format(
+                filename=filename
+            )
         )
 
     return {
@@ -132,9 +156,11 @@ async def upload_files_async(token, files):
     """Загружает файлы и возвращает их имена и ссылки."""
     clean_token = _clean_token(token)
     headers = {
-        'Authorization': f'OAuth {clean_token}',
+        YANDEX_AUTH_HEADER: f'{YANDEX_AUTH_SCHEME} {clean_token}',
     }
-    timeout = aiohttp.ClientTimeout(total=300)
+    timeout = aiohttp.ClientTimeout(
+        total=YANDEX_REQUEST_TIMEOUT_SECONDS
+    )
 
     async with aiohttp.ClientSession(timeout=timeout) as session:
         tasks = [
@@ -148,47 +174,50 @@ async def upload_files_async(token, files):
 
 async def download_public_file(public_url):
     """Скачивает файл и возвращает содержимое, имя и MIME-тип."""
-    timeout = aiohttp.ClientTimeout(total=300)
+    timeout = aiohttp.ClientTimeout(
+        total=YANDEX_REQUEST_TIMEOUT_SECONDS
+    )
     hostname = (urlparse(public_url).hostname or '').lower()
 
     async with aiohttp.ClientSession(timeout=timeout) as session:
-        if hostname == 'downloader.disk.yandex.ru':
+        if hostname == YANDEX_DIRECT_DOWNLOAD_HOST:
             download_href = public_url
         else:
             async with session.get(
                 YANDEX_PUBLIC_DOWNLOAD_URL,
                 params={
-                    'public_key': public_url,
+                    YANDEX_PUBLIC_KEY_PARAM: public_url,
                 },
             ) as response:
-                if response.status != 200:
+                if response.status != HTTPStatus.OK:
                     await _raise_api_error(
                         response,
-                        'Не удалось получить ссылку для скачивания',
+                        MESSAGE_GET_DOWNLOAD_URL_FAILED,
                     )
 
                 download_data = await response.json()
 
             download_href = download_data.get('href')
             if not download_href:
-                raise YandexDiskError(
-                    'Яндекс.Диск не вернул ссылку для скачивания.'
-                )
+                raise YandexDiskError(MESSAGE_DOWNLOAD_HREF_MISSING)
 
         async with session.get(download_href) as response:
-            if response.status not in (200, 206):
+            if response.status not in YANDEX_DOWNLOAD_SUCCESS_STATUSES:
                 await _raise_api_error(
                     response,
-                    'Не удалось скачать файл с Яндекс.Диска',
+                    MESSAGE_DOWNLOAD_FILE_FAILED,
                 )
 
             content = await response.read()
             content_type = response.headers.get(
-                'Content-Type',
-                'application/octet-stream',
+                YANDEX_RESPONSE_CONTENT_TYPE,
+                YANDEX_OCTET_STREAM,
             )
 
         query = parse_qs(urlparse(download_href).query)
-        filename = query.get('filename', ['downloaded_file'])[0]
+        filename = query.get(
+            YANDEX_FILENAME_QUERY_PARAM,
+            [YANDEX_DEFAULT_DOWNLOAD_FILENAME],
+        )[0]
 
     return content, filename, content_type

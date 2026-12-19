@@ -1,106 +1,89 @@
 import random
-import string
 from datetime import datetime
 
 from . import db
+from .constants import (
+    MAX_ORIGINAL_URL_LENGTH,
+    MAX_SHORT_ID_LENGTH,
+    MESSAGE_SHORT_ID_GENERATION_FAILED,
+    RESERVED_SHORT_IDS,
+    SHORT_ID_ALPHABET,
+    SHORT_ID_GENERATION_MAX_ATTEMPTS,
+    SHORT_ID_LENGTH,
+)
 
 
-# Длина короткого идентификатора, который генерируется автоматически.
-SHORT_ID_LENGTH = 6
-
-# Максимальная длина короткого идентификатора в базе данных.
-MAX_SHORT_ID_LENGTH = 16
+class ShortIDGenerationError(RuntimeError):
+    """Не удалось подобрать свободный короткий идентификатор."""
 
 
-# Модель для хранения соответствия короткого идентификатора
-# исходному URL.
 class URLMap(db.Model):
-    # Имя таблицы в базе данных.
+    """Модель соответствия короткого идентификатора исходному URL."""
+
     __tablename__ = 'url_map'
 
-    # Уникальный первичный ключ записи.
     id = db.Column(db.Integer, primary_key=True)
 
-    # Исходный URL. Поле обязательно для заполнения.
     original = db.Column(
-        db.String(2048),
-        nullable=False
+        db.String(MAX_ORIGINAL_URL_LENGTH),
+        nullable=False,
     )
 
-    # Короткий идентификатор.
-    # Он должен быть уникальным и обязательно иметь значение.
-    # Индекс ускоряет поиск записи по этому полю.
     short = db.Column(
         db.String(MAX_SHORT_ID_LENGTH),
         unique=True,
         nullable=False,
-        index=True
+        index=True,
     )
 
-    # Дата и время создания записи.
-    # Если значение не указано, используется текущее время UTC.
     timestamp = db.Column(
         db.DateTime,
         default=datetime.utcnow,
-        nullable=False
+        nullable=False,
     )
 
     @classmethod
     def get(cls, short_id):
-        """Возвращение записи по короткому идентификатору."""
-        # Поиск первой записи, у которой поле short совпадает с short_id.
+        """Возвращает запись по короткому идентификатору."""
         return cls.query.filter_by(short=short_id).first()
 
     @classmethod
     def short_exist(cls, short_id):
-        """Проверка, занят ли короткий идентификатор."""
-        # Возвращение True, если запись с таким идентификатором существует.
+        """Проверяет, занят ли короткий идентификатор."""
         return cls.query.filter_by(short=short_id).first() is not None
 
     @classmethod
+    def reserved_short_ids(cls):
+        """Возвращает набор зарезервированных коротких идентификаторов."""
+        return RESERVED_SHORT_IDS
+
+    @classmethod
     def get_unique_short_id(cls):
-        """
-        Генерация уникального короткий идентификатора.
-
-        Используются латинские буквы обоих регистров и цифры.
-        Длина идентификатора по умолчанию равна шести символам.
-        """
-        # Допустимые символы для генерации идентификатора.
-        alphabet = string.ascii_letters + string.digits
-
-        # Генерирация идентификаторов при поиске свободного.
-        while True:
+        """Генерирует свободный короткий идентификатор с лимитом попыток."""
+        for _ in range(SHORT_ID_GENERATION_MAX_ATTEMPTS):
             short_id = ''.join(
-                random.choices(alphabet, k=SHORT_ID_LENGTH)
+                random.choices(SHORT_ID_ALPHABET, k=SHORT_ID_LENGTH)
             )
 
-            # Возвращение неиспользуемого идентификатор.
             if not cls.short_exist(short_id):
                 return short_id
 
+        raise ShortIDGenerationError(
+            MESSAGE_SHORT_ID_GENERATION_FAILED
+        )
+
     @classmethod
     def create(cls, original, short=None):
-        """
-        Создание записи URLMap.
-
-        Если short не передан, идентификатор генерируется автоматически.
-        """
-        # Если короткий идентификатор не задан,
-        # создаётся уникальный автоматически.
+        """Создаёт запись URLMap."""
         if short is None:
             short = cls.get_unique_short_id()
 
-        # Создание объекта модели с исходным URL и коротким идентификатором.
         url_map = cls(
             original=original,
-            short=short
+            short=short,
         )
 
-        # Добавление новой записи в сессию базы данных.
         db.session.add(url_map)
-
-        # Сохранение изменения в базе данных.
         db.session.commit()
 
-        # Возвращение созданного объекта.
         return url_map

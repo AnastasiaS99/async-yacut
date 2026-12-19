@@ -1,25 +1,35 @@
+from http import HTTPStatus
+
 from flask import jsonify, render_template, request
+
+from .constants import (
+    API_PREFIX,
+    API_MESSAGE_KEY,
+    MESSAGE_INTERNAL_SERVER_ERROR,
+    MESSAGE_SHORT_ID_NOT_FOUND,
+)
 
 
 def register_error_handlers(app):
-    # Регистрирация обработчика ошибки 404 — запрошенная страница не найдена.
-    @app.errorhandler(404)
+    """Регистрирует обработчики HTTP-ошибок приложения."""
+
+    @app.errorhandler(HTTPStatus.NOT_FOUND)
     def page_not_found(error):
-        if request.path.startswith('/api/'):
+        if request.path.startswith(API_PREFIX):
             return jsonify({
-                'message': 'Указанный id не найден'
-            }), 404
+                API_MESSAGE_KEY: MESSAGE_SHORT_ID_NOT_FOUND,
+            }), HTTPStatus.NOT_FOUND
 
-        # Для обычных страниц сайта показывается HTML-шаблон ошибки.
-        return render_template('404.html'), 404
+        return render_template('404.html'), HTTPStatus.NOT_FOUND
 
-    # Регистрация обработчика ошибки 500 — внутренняя ошибка сервера.
-    @app.errorhandler(500)
+    @app.errorhandler(HTTPStatus.INTERNAL_SERVER_ERROR)
     def internal_server_error(error):
-        if request.path.startswith('/api/'):
+        if request.path.startswith(API_PREFIX):
             return jsonify({
-                'message': 'Внутренняя ошибка сервера'
-            }), 500
+                API_MESSAGE_KEY: MESSAGE_INTERNAL_SERVER_ERROR,
+            }), HTTPStatus.INTERNAL_SERVER_ERROR
 
-        # Для обычных страниц сайта показывается HTML-шаблон ошибки.
-        return render_template('500.html'), 500
+        return (
+            render_template('500.html'),
+            HTTPStatus.INTERNAL_SERVER_ERROR,
+        )

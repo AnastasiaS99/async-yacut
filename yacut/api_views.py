@@ -1,8 +1,22 @@
 import re
+from http import HTTPStatus
 
 from flask import Blueprint, jsonify, request, url_for
 
-from .models import URLMap
+from .constants import (
+    API_CUSTOM_ID_KEY,
+    API_MESSAGE_KEY,
+    API_SHORT_LINK_KEY,
+    API_URL_KEY,
+    CUSTOM_ID_PATTERN,
+    MESSAGE_INVALID_CUSTOM_ID,
+    MESSAGE_REQUEST_BODY_REQUIRED,
+    MESSAGE_SHORT_ID_ALREADY_EXISTS,
+    MESSAGE_SHORT_ID_GENERATION_FAILED,
+    MESSAGE_SHORT_ID_NOT_FOUND,
+    MESSAGE_URL_REQUIRED,
+)
+from .models import ShortIDGenerationError, URLMap
 
 
 api_bp = Blueprint(
@@ -19,46 +33,47 @@ def create_short_link():
 
     if not isinstance(data, dict):
         return jsonify({
-            'message': 'Отсутствует тело запроса',
-        }), 400
+            API_MESSAGE_KEY: MESSAGE_REQUEST_BODY_REQUIRED,
+        }), HTTPStatus.BAD_REQUEST
 
-    original = data.get('url')
-    custom_id = data.get('custom_id')
+    original = data.get(API_URL_KEY)
+    custom_id = data.get(API_CUSTOM_ID_KEY)
 
     if not original:
         return jsonify({
-            'message': '"url" является обязательным полем!',
-        }), 400
+            API_MESSAGE_KEY: MESSAGE_URL_REQUIRED,
+        }), HTTPStatus.BAD_REQUEST
 
     if custom_id is not None and not isinstance(custom_id, str):
         return jsonify({
-            'message': 'Указано недопустимое имя для короткой ссылки',
-        }), 400
+            API_MESSAGE_KEY: MESSAGE_INVALID_CUSTOM_ID,
+        }), HTTPStatus.BAD_REQUEST
 
     # Пустой или отсутствующий custom_id означает автогенерацию.
     if custom_id:
-        # Допустимы латинские буквы и цифры, длина — до 16 символов.
-        if not re.fullmatch(r'[a-zA-Z0-9]{1,16}', custom_id):
+        if not re.fullmatch(CUSTOM_ID_PATTERN, custom_id):
             return jsonify({
-                'message': 'Указано недопустимое имя для короткой ссылки',
-            }), 400
+                API_MESSAGE_KEY: MESSAGE_INVALID_CUSTOM_ID,
+            }), HTTPStatus.BAD_REQUEST
 
-        if custom_id == 'files':
+        if custom_id in URLMap.reserved_short_ids():
             return jsonify({
-                'message': 'Указано недопустимое имя для короткой ссылки',
-            }), 400
+                API_MESSAGE_KEY: MESSAGE_INVALID_CUSTOM_ID,
+            }), HTTPStatus.BAD_REQUEST
 
         if URLMap.short_exist(custom_id):
             return jsonify({
-                'message': (
-                    'Предложенный вариант короткой ссылки '
-                    'уже существует.'
-                ),
-            }), 400
+                API_MESSAGE_KEY: MESSAGE_SHORT_ID_ALREADY_EXISTS,
+            }), HTTPStatus.BAD_REQUEST
 
         short_id = custom_id
     else:
-        short_id = URLMap.get_unique_short_id()
+        try:
+            short_id = URLMap.get_unique_short_id()
+        except ShortIDGenerationError:
+            return jsonify({
+                API_MESSAGE_KEY: MESSAGE_SHORT_ID_GENERATION_FAILED,
+            }), HTTPStatus.SERVICE_UNAVAILABLE
 
     URLMap.create(
         original=original,
@@ -72,9 +87,9 @@ def create_short_link():
     )
 
     return jsonify({
-        'url': original,
-        'short_link': short_link,
-    }), 201
+        API_URL_KEY: original,
+        API_SHORT_LINK_KEY: short_link,
+    }), HTTPStatus.CREATED
 
 
 @api_bp.route('/<short_id>/', methods=['GET'])
@@ -84,9 +99,9 @@ def get_original_link(short_id):
 
     if url_map is None:
         return jsonify({
-            'message': 'Указанный id не найден',
-        }), 404
+            API_MESSAGE_KEY: MESSAGE_SHORT_ID_NOT_FOUND,
+        }), HTTPStatus.NOT_FOUND
 
     return jsonify({
-        'url': url_map.original,
-    }), 200
+        API_URL_KEY: url_map.original,
+    }), HTTPStatus.OK

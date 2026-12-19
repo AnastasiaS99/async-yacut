@@ -1,4 +1,5 @@
 import asyncio
+from http import HTTPStatus
 from io import BytesIO
 from urllib.parse import urlparse
 
@@ -12,8 +13,21 @@ from flask import (
     url_for,
 )
 
+from .constants import (
+    LOG_INVALID_UPLOAD_RESULT,
+    LOG_UPLOAD_RESULT_MISSING_URL,
+    LOG_YANDEX_DOWNLOAD_FAILED,
+    MESSAGE_DOWNLOAD_ERROR_FOR_USER,
+    MESSAGE_FILE_FALLBACK_NAME,
+    MESSAGE_FILE_UPLOAD_FAILED,
+    MESSAGE_SELECT_FILE,
+    MESSAGE_SHORT_ID_ALREADY_EXISTS,
+    MESSAGE_SHORT_ID_GENERATION_FAILED_UI,
+    MESSAGE_UPLOAD_ERROR_FOR_USER,
+    YANDEX_PUBLIC_HOSTS,
+)
 from .forms import FilesForm, URLForm
-from .models import URLMap
+from .models import ShortIDGenerationError, URLMap
 from .yandex import (
     YandexDiskError,
     download_public_file,
@@ -27,13 +41,7 @@ main_bp = Blueprint('main', __name__)
 def _is_yandex_public_url(url):
     """Проверяет, относится ли ссылка к Яндекс.Диску."""
     hostname = (urlparse(url).hostname or '').lower()
-
-    return hostname in {
-        'yadi.sk',
-        'disk.yandex.ru',
-        'disk.yandex.com',
-        'downloader.disk.yandex.ru',
-    }
+    return hostname in YANDEX_PUBLIC_HOSTS
 
 
 @main_bp.route('/', methods=['GET', 'POST'])
@@ -46,16 +54,20 @@ def index_view():
         custom_id = (form.custom_id.data or '').strip()
 
         if custom_id:
-            if custom_id == 'files' or URLMap.short_exist(custom_id):
-                flash(
-                    'Предложенный вариант короткой ссылки уже существует.',
-                    'error',
-                )
+            if (
+                custom_id in URLMap.reserved_short_ids()
+                or URLMap.short_exist(custom_id)
+            ):
+                flash(MESSAGE_SHORT_ID_ALREADY_EXISTS, 'error')
                 return render_template('index.html', form=form)
 
             short_id = custom_id
         else:
-            short_id = URLMap.get_unique_short_id()
+            try:
+                short_id = URLMap.get_unique_short_id()
+            except ShortIDGenerationError:
+                flash(MESSAGE_SHORT_ID_GENERATION_FAILED_UI, 'error')
+                return render_template('index.html', form=form)
 
         URLMap.create(
             original=original_link,
@@ -96,7 +108,7 @@ def files_view():
         ]
 
         if not files:
-            flash('Выберите хотя бы один файл.', 'error')
+            flash(MESSAGE_SELECT_FILE, 'error')
             return render_template(
                 'add_files.html',
                 form=form,
@@ -108,7 +120,10 @@ def files_view():
         try:
             results = asyncio.run(upload_files_async(token, files))
         except YandexDiskError as error:
-            flash(f'Ошибка загрузки файлов: {error}', 'error')
+            flash(
+                MESSAGE_UPLOAD_ERROR_FOR_USER.format(error=error),
+                'error',
+            )
             return render_template(
                 'add_files.html',
                 form=form,
@@ -118,7 +133,7 @@ def files_view():
         for result in results or []:
             if not isinstance(result, dict):
                 current_app.logger.error(
-                    'Некорректный результат загрузки файла: %r',
+                    LOG_INVALID_UPLOAD_RESULT,
                     result,
                 )
                 continue
@@ -126,12 +141,17 @@ def files_view():
             file_url = result.get('public_url')
             if not file_url:
                 current_app.logger.error(
-                    'В результате загрузки отсутствует ссылка: %r',
+                    LOG_UPLOAD_RESULT_MISSING_URL,
                     result,
                 )
                 continue
 
-            short_id = URLMap.get_unique_short_id()
+            try:
+                short_id = URLMap.get_unique_short_id()
+            except ShortIDGenerationError:
+                flash(MESSAGE_SHORT_ID_GENERATION_FAILED_UI, 'error')
+                break
+
             URLMap.create(
                 original=file_url,
                 short=short_id,
@@ -144,15 +164,14 @@ def files_view():
             )
 
             uploaded_files.append({
-                'filename': result.get('filename') or 'Файл',
+                'filename': (
+                    result.get('filename') or MESSAGE_FILE_FALLBACK_NAME
+                ),
                 'short_link': short_link,
             })
 
         if not uploaded_files:
-            flash(
-                'Не удалось получить ссылки на загруженные файлы.',
-                'error',
-            )
+            flash(MESSAGE_FILE_UPLOAD_FAILED, 'error')
 
     return render_template(
         'add_files.html',
@@ -167,7 +186,7 @@ def redirect_view(short_id):
     url_map = URLMap.get(short_id)
 
     if url_map is None:
-        return render_template('404.html'), 404
+        return render_template('404.html'), HTTPStatus.NOT_FOUND
 
     original_url = url_map.original
 
@@ -177,10 +196,11 @@ def redirect_view(short_id):
                 download_public_file(original_url)
             )
         except YandexDiskError as error:
-            current_app.logger.exception(
-                'Не удалось скачать файл с Яндекс.Диска'
+            current_app.logger.exception(LOG_YANDEX_DOWNLOAD_FAILED)
+            return (
+                MESSAGE_DOWNLOAD_ERROR_FOR_USER.format(error=error),
+                HTTPStatus.BAD_GATEWAY,
             )
-            return f'Не удалось скачать файл: {error}', 502
 
         return send_file(
             BytesIO(content),

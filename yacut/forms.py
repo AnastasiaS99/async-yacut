@@ -10,48 +10,58 @@ from wtforms.validators import (
     ValidationError,
 )
 
+from .constants import (
+    CUSTOM_ID_PATTERN,
+    FORM_LABEL_CUSTOM_ID,
+    FORM_LABEL_FILES,
+    FORM_LABEL_ORIGINAL_LINK,
+    FORM_LABEL_SUBMIT_CREATE,
+    FORM_LABEL_SUBMIT_UPLOAD,
+    MAX_SHORT_ID_LENGTH,
+    MESSAGE_CUSTOM_ID_CHARACTERS,
+    MESSAGE_CUSTOM_ID_LENGTH,
+    MESSAGE_FIELD_REQUIRED,
+    MESSAGE_FILES_REQUIRED,
+    MESSAGE_INVALID_URL,
+    MIN_SHORT_ID_LENGTH,
+)
+
 
 class URLForm(FlaskForm):
     """Форма для создания короткой ссылки."""
 
     original_link = StringField(
-        'Длинная ссылка',
+        FORM_LABEL_ORIGINAL_LINK,
         validators=[
-            DataRequired(message='Обязательное поле'),
-            URL(message='Введите корректную ссылку'),
+            DataRequired(message=MESSAGE_FIELD_REQUIRED),
+            URL(message=MESSAGE_INVALID_URL),
         ],
     )
 
     custom_id = StringField(
-        'Ваш вариант короткой ссылки',
+        FORM_LABEL_CUSTOM_ID,
         validators=[
             Optional(),
             Length(
-                min=1,
-                max=16,
-                message=(
-                    'Короткая ссылка должна содержать '
-                    'от 1 до 16 символов'
-                ),
+                min=MIN_SHORT_ID_LENGTH,
+                max=MAX_SHORT_ID_LENGTH,
+                message=MESSAGE_CUSTOM_ID_LENGTH,
             ),
             Regexp(
-                r'^[a-zA-Z0-9]+$',
-                message=(
-                    'Допустимы только латинские буквы '
-                    'и цифры'
-                ),
+                CUSTOM_ID_PATTERN,
+                message=MESSAGE_CUSTOM_ID_CHARACTERS,
             ),
         ],
     )
 
-    submit = SubmitField('Создать')
+    submit = SubmitField(FORM_LABEL_SUBMIT_CREATE)
 
 
 class FilesForm(FlaskForm):
     """Форма для загрузки одного или нескольких файлов."""
 
-    files = MultipleFileField('Файлы')
-    submit = SubmitField('Загрузить')
+    files = MultipleFileField(FORM_LABEL_FILES)
+    submit = SubmitField(FORM_LABEL_SUBMIT_UPLOAD)
 
     def validate_files(self, field):
         """Проверяет, что выбран хотя бы один файл с именем."""
@@ -66,4 +76,4 @@ class FilesForm(FlaskForm):
         )
 
         if not has_valid_file:
-            raise ValidationError('Загрузите хотя бы один файл')
+            raise ValidationError(MESSAGE_FILES_REQUIRED)
