@@ -28,10 +28,8 @@ YaCut — веб-приложение для создания коротких �
 
 ### 1. Клонирование репозитория
 
-Замените `<URL репозитория>` на адрес репозитория проекта:
-
 ```bash
-git clone <URL репозитория>
+git clone https://github.com/AnastasiaS99/async-yacut
 cd yacut
 ```
 
