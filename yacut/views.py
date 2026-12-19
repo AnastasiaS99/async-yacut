@@ -44,6 +44,88 @@ def _is_yandex_public_url(url):
     return hostname in YANDEX_PUBLIC_HOSTS
 
 
+def _render_files_page(form, uploaded_files):
+    """Отображает страницу загрузки файлов."""
+    return render_template(
+        'add_files.html',
+        form=form,
+        uploaded_files=uploaded_files,
+    )
+
+
+def _get_valid_files(files):
+    """Возвращает список файлов с именами."""
+    if not isinstance(files, list):
+        files = [files]
+
+    return [
+        file_storage
+        for file_storage in files
+        if file_storage and file_storage.filename
+    ]
+
+
+def _upload_files(files):
+    """Загружает файлы на Яндекс.Диск."""
+    token = current_app.config.get('DISK_TOKEN')
+
+    try:
+        return asyncio.run(upload_files_async(token, files))
+    except YandexDiskError as error:
+        flash(
+            MESSAGE_UPLOAD_ERROR_FOR_USER.format(error=error),
+            'error',
+        )
+        return None
+
+
+def _create_uploaded_file_links(results):
+    """Создаёт короткие ссылки для успешно загруженных файлов."""
+    uploaded_files = []
+
+    for result in results or []:
+        if not isinstance(result, dict):
+            current_app.logger.error(
+                LOG_INVALID_UPLOAD_RESULT,
+                result,
+            )
+            continue
+
+        file_url = result.get('public_url')
+        if not file_url:
+            current_app.logger.error(
+                LOG_UPLOAD_RESULT_MISSING_URL,
+                result,
+            )
+            continue
+
+        try:
+            short_id = URLMap.get_unique_short_id()
+        except ShortIDGenerationError:
+            flash(MESSAGE_SHORT_ID_GENERATION_FAILED_UI, 'error')
+            break
+
+        URLMap.create(
+            original=file_url,
+            short=short_id,
+        )
+
+        short_link = url_for(
+            'main.redirect_view',
+            short_id=short_id,
+            _external=True,
+        )
+
+        uploaded_files.append({
+            'filename': (
+                result.get('filename') or MESSAGE_FILE_FALLBACK_NAME
+            ),
+            'short_link': short_link,
+        })
+
+    return uploaded_files
+
+
 @main_bp.route('/', methods=['GET', 'POST'])
 def index_view():
     """Главная страница с формой создания короткой ссылки."""
@@ -96,88 +178,20 @@ def files_view():
     uploaded_files = []
 
     if form.validate_on_submit():
-        files = form.files.data or []
-
-        if not isinstance(files, list):
-            files = [files]
-
-        files = [
-            file_storage
-            for file_storage in files
-            if file_storage and file_storage.filename
-        ]
+        files = _get_valid_files(form.files.data or [])
 
         if not files:
             flash(MESSAGE_SELECT_FILE, 'error')
-            return render_template(
-                'add_files.html',
-                form=form,
-                uploaded_files=uploaded_files,
-            )
+        else:
+            results = _upload_files(files)
 
-        token = current_app.config.get('DISK_TOKEN')
+            if results is not None:
+                uploaded_files = _create_uploaded_file_links(results)
 
-        try:
-            results = asyncio.run(upload_files_async(token, files))
-        except YandexDiskError as error:
-            flash(
-                MESSAGE_UPLOAD_ERROR_FOR_USER.format(error=error),
-                'error',
-            )
-            return render_template(
-                'add_files.html',
-                form=form,
-                uploaded_files=uploaded_files,
-            )
+                if not uploaded_files:
+                    flash(MESSAGE_FILE_UPLOAD_FAILED, 'error')
 
-        for result in results or []:
-            if not isinstance(result, dict):
-                current_app.logger.error(
-                    LOG_INVALID_UPLOAD_RESULT,
-                    result,
-                )
-                continue
-
-            file_url = result.get('public_url')
-            if not file_url:
-                current_app.logger.error(
-                    LOG_UPLOAD_RESULT_MISSING_URL,
-                    result,
-                )
-                continue
-
-            try:
-                short_id = URLMap.get_unique_short_id()
-            except ShortIDGenerationError:
-                flash(MESSAGE_SHORT_ID_GENERATION_FAILED_UI, 'error')
-                break
-
-            URLMap.create(
-                original=file_url,
-                short=short_id,
-            )
-
-            short_link = url_for(
-                'main.redirect_view',
-                short_id=short_id,
-                _external=True,
-            )
-
-            uploaded_files.append({
-                'filename': (
-                    result.get('filename') or MESSAGE_FILE_FALLBACK_NAME
-                ),
-                'short_link': short_link,
-            })
-
-        if not uploaded_files:
-            flash(MESSAGE_FILE_UPLOAD_FAILED, 'error')
-
-    return render_template(
-        'add_files.html',
-        form=form,
-        uploaded_files=uploaded_files,
-    )
+    return _render_files_page(form, uploaded_files)
 
 
 @main_bp.route('/<short_id>')
